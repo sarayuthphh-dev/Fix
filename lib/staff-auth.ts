@@ -9,7 +9,7 @@ import type {Actor} from './auth';
 export const staffSessionSeconds=8*60*60;
 // Authentication expires after eight hours; the chosen login method remains a preference.
 export const staffModeSeconds=365*24*60*60;
-export const staffPassword=z.string().min(12,'รหัสผ่านต้องมีอย่างน้อย 12 ตัวอักษร').max(64,'รหัสผ่านต้องไม่เกิน 64 ตัวอักษร').refine(p=>new TextEncoder().encode(p).length<=72,'รหัสผ่านยาวเกินไป กรุณาลดความยาวหรือใช้ตัวอักษรอังกฤษ');
+export const staffPassword=z.string().min(6,'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร').max(64,'รหัสผ่านต้องไม่เกิน 64 ตัวอักษร').refine(p=>new TextEncoder().encode(p).length<=72,'รหัสผ่านยาวเกินไป กรุณาลดความยาวหรือใช้ตัวอักษรอังกฤษ');
 export const hashStaffPassword=(password:string)=>hash(password,12);
 // Public dummy verifier gives unknown accounts the same expensive password check.
 const dummyHash='$2b$12$pt0gpBa/tQO64DK9KJbFnu9PtMhL6W74TGBsAjoQ/QYPmeXoeo14u';
