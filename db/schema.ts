@@ -11,6 +11,12 @@ export const contacts = sqliteTable('contacts', {
 export const staffMembers = sqliteTable('staff_members', {
   email:text('email').primaryKey(),name:text('name').notNull(),role:text('role').notNull().default('agent'),active:integer('active').notNull().default(1)
 });
+export const staffCredentials = sqliteTable('staff_credentials', {
+ email:text('email').primaryKey().references(()=>staffMembers.email),passwordHash:text('password_hash').notNull(),version:text('version').notNull(),updatedAt:integer('updated_at').notNull()
+});
+export const staffSessions = sqliteTable('staff_sessions', {
+ tokenHash:text('token_hash').primaryKey(),email:text('email').notNull().references(()=>staffMembers.email),credentialVersion:text('credential_version').notNull(),createdAt:integer('created_at').notNull(),expiresAt:integer('expires_at').notNull()
+},t=>[index('staff_sessions_email').on(t.email),index('staff_sessions_expiry').on(t.expiresAt)]);
 export const rateLimits = sqliteTable('rate_limits', {key:text('key').primaryKey(),count:integer('count').notNull(),expiresAt:integer('expires_at').notNull()},t=>[index('rate_limits_expiry').on(t.expiresAt)]);
 export const registryEvents = sqliteTable('registry_events', {id:text('id').primaryKey(),actor:text('actor').notNull(),action:text('action').notNull(),target:text('target').notNull(),at:integer('at').notNull()});
 export const lineSettings = sqliteTable('line_settings', {

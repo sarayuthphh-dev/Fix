@@ -1,9 +1,10 @@
 import {z} from 'zod';
 import {and,eq,asc,desc,inArray,sql} from 'drizzle-orm';
 import {getDb} from '../../../db';
-import {cooperatives,contacts,staffMembers,registryEvents} from '../../../db/schema';
+import {cooperatives,contacts,staffMembers,staffCredentials,staffSessions,registryEvents} from '../../../db/schema';
 import {resolveActor,isStaff,authConfig} from '../../../lib/auth';
 import {json,readJson,failure,HttpError} from '../../../lib/http';
+import {staffPassword,hashStaffPassword} from '../../../lib/staff-auth';
 import {emailRequestHistory} from '../../../lib/email-requests';
 const email=z.string().trim().email().max(150).transform(s=>s.toLowerCase());
 const coopFields={code:z.string().trim().min(1).max(50),name:z.string().trim().min(2).max(200),province:z.string().trim().max(100).default('')};
@@ -13,12 +14,13 @@ const actionSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('cooperative.status'),id:z.string().uuid(),active:z.boolean()}),
  z.object({action:z.literal('contact.save'),cooperativeId:z.string().uuid(),name:z.string().trim().min(2).max(100),email,phone:z.string().trim().max(30).default(''),status:z.enum(['pending','active']).default('pending')}),
  z.object({action:z.literal('contact.status'),id:z.string().uuid(),status:z.enum(['active','suspended'])}),
- z.object({action:z.literal('staff.save'),email,name:z.string().trim().min(2).max(100),role:z.enum(['admin','agent']),active:z.boolean()}),
+ z.object({action:z.literal('staff.save'),email,name:z.string().trim().min(2).max(100),role:z.enum(['admin','agent']),active:z.boolean(),password:z.preprocess(v=>v===''?undefined:v,staffPassword.optional())}),
+ z.object({action:z.literal('staff.password'),email,password:staffPassword}),
  z.object({action:z.literal('import'),rows:z.array(importRow).min(1).max(500)})
 ]);
-export async function GET(request:Request){try{const actor=await resolveActor(request);if(!isStaff(actor))throw new HttpError(actor?403:401,'เฉพาะเจ้าหน้าที่ที่ได้รับสิทธิ์');const db=getDb();const [coops,members,staff]=await Promise.all([db.select().from(cooperatives).orderBy(asc(cooperatives.name)).all(),db.select().from(contacts).orderBy(desc(contacts.createdAt)).all(),actor!.role==='admin'?db.select().from(staffMembers).orderBy(asc(staffMembers.name)).all():Promise.resolve([])]);return json({cooperatives:coops,contacts:members,staff,user:actor,emailLoginReady:!!authConfig(),emailRequests:await emailRequestHistory()});}catch(e){return failure(e);}}
+export async function GET(request:Request){try{const actor=await resolveActor(request);if(!isStaff(actor))throw new HttpError(actor?403:401,'เฉพาะเจ้าหน้าที่ที่ได้รับสิทธิ์');const db=getDb();const [coops,members,staff]=await Promise.all([db.select().from(cooperatives).orderBy(asc(cooperatives.name)).all(),db.select().from(contacts).orderBy(desc(contacts.createdAt)).all(),actor!.role==='admin'?db.select({email:staffMembers.email,name:staffMembers.name,role:staffMembers.role,active:staffMembers.active,hasPassword:sql<boolean>`case when ${staffCredentials.email} is null then 0 else 1 end`}).from(staffMembers).leftJoin(staffCredentials,eq(staffCredentials.email,staffMembers.email)).orderBy(asc(staffMembers.name)).all():Promise.resolve([])]);return json({cooperatives:coops,contacts:members,staff,user:actor,emailLoginReady:!!authConfig(),emailRequests:await emailRequestHistory()});}catch(e){return failure(e);}}
 export async function POST(request:Request){try{
- const actor=await resolveActor(request);if(actor?.role!=='admin')throw new HttpError(actor?403:401,'เฉพาะผู้ดูแลระบบที่จัดการทะเบียนได้');const parsed=actionSchema.safeParse(await readJson(request,1500000));if(!parsed.success)throw new HttpError(400,'ข้อมูลไม่ครบหรือรูปแบบไม่ถูกต้อง กรุณาตรวจสอบชื่อ รหัส และอีเมล');const d=parsed.data;const db=getDb();const now=Date.now();let target='';let result:unknown;
+ const actor=await resolveActor(request);if(actor?.role!=='admin')throw new HttpError(actor?403:401,'เฉพาะผู้ดูแลระบบที่จัดการทะเบียนได้');const parsed=actionSchema.safeParse(await readJson(request,1500000));if(!parsed.success)throw new HttpError(400,parsed.error.issues.find(i=>i.path.includes('password'))?.message||'ข้อมูลไม่ครบหรือรูปแบบไม่ถูกต้อง กรุณาตรวจสอบชื่อ รหัส และอีเมล');const d=parsed.data;const db=getDb();const now=Date.now();let target='';let result:unknown;
  if(d.action==='cooperative.save'){
   if(d.id){const row=await db.update(cooperatives).set({code:d.code,name:d.name,province:d.province,active:d.active?1:0}).where(eq(cooperatives.id,d.id)).returning().get();if(!row)throw new HttpError(404,'ไม่พบสหกรณ์');result=row;target=row.id;}
   else{const row={id:crypto.randomUUID(),code:d.code,name:d.name,province:d.province,active:d.active?1:0,createdAt:now};await db.insert(cooperatives).values(row).run();result=row;target=row.id;}
@@ -30,7 +32,15 @@ export async function POST(request:Request){try{
  }else if(d.action==='contact.status'){
   const row=await db.update(contacts).set({status:d.status,approvedBy:actor.email,approvedAt:now}).where(eq(contacts.id,d.id)).returning().get();if(!row)throw new HttpError(404,'ไม่พบผู้ติดต่อ');result=row;target=d.id;
  }else if(d.action==='staff.save'){
-  result=await db.insert(staffMembers).values({email:d.email,name:d.name,role:d.role,active:d.active?1:0}).onConflictDoUpdate({target:staffMembers.email,set:{name:d.name,role:d.role,active:d.active?1:0}}).returning().get();target=d.email;
+  const row={email:d.email,name:d.name,role:d.role,active:d.active?1:0};
+  if(d.password){const credential={email:d.email,passwordHash:await hashStaffPassword(d.password),version:crypto.randomUUID(),updatedAt:now};await db.batch([db.insert(staffMembers).values(row).onConflictDoUpdate({target:staffMembers.email,set:{name:row.name,role:row.role,active:row.active}}),db.insert(staffCredentials).values(credential).onConflictDoUpdate({target:staffCredentials.email,set:{passwordHash:credential.passwordHash,version:credential.version,updatedAt:now}}),db.delete(staffSessions).where(eq(staffSessions.email,d.email))]);}
+  else await db.batch([db.insert(staffMembers).values(row).onConflictDoUpdate({target:staffMembers.email,set:{name:row.name,role:row.role,active:row.active}}),db.delete(staffSessions).where(eq(staffSessions.email,d.email))]);
+  result=row;target=d.email;
+ }else if(d.action==='staff.password'){
+  const existing=await db.select().from(staffMembers).where(eq(staffMembers.email,d.email)).get();if(!existing&&d.email!==actor.email)throw new HttpError(404,'กรุณาเพิ่มเจ้าหน้าที่ก่อนตั้งรหัสผ่าน');if(existing&&!existing.active)throw new HttpError(400,'กรุณาเปิดใช้งานบัญชีเจ้าหน้าที่ก่อนตั้งรหัสผ่าน');
+  const credential={email:d.email,passwordHash:await hashStaffPassword(d.password),version:crypto.randomUUID(),updatedAt:now};
+  const change=db.insert(staffCredentials).values(credential).onConflictDoUpdate({target:staffCredentials.email,set:{passwordHash:credential.passwordHash,version:credential.version,updatedAt:now}});const revoke=db.delete(staffSessions).where(eq(staffSessions.email,d.email));
+  if(!existing)await db.batch([db.insert(staffMembers).values({email:actor.email,name:actor.name,role:'admin',active:1}),change,revoke]);else await db.batch([change,revoke]);result={email:d.email,hasPassword:true};target=d.email;
  }else{
   const byCode=new Map<string,z.infer<typeof importRow>>();for(const row of d.rows){const prior=byCode.get(row.code);if(prior&&prior.name!==row.name)throw new HttpError(400,'รหัสสหกรณ์ซ้ำแต่ชื่อไม่ตรงกัน: '+row.code);byCode.set(row.code,row);}
   const existing=await db.select().from(cooperatives).where(inArray(cooperatives.code,[...byCode.keys()])).all();const ids=new Map(existing.map(c=>[c.code,c.id]));const values=[...byCode.values()].map(row=>({id:ids.get(row.code)||crypto.randomUUID(),code:row.code,name:row.name,createdAt:now,active:1}));

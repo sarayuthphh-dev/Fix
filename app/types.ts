@@ -4,7 +4,7 @@ export {programs,categories,requestTypes} from '../lib/ticket-options';
 export type {RequestType} from '../lib/ticket-options';
 export type Status = 'new' | 'progress' | 'waiting' | 'resolved';
 export type TicketData = {id:string;number:string;title:string;cooperativeId:string|null;submitterVerified:number;approvalStatus:'pending'|'approved'|'rejected'|'not_required';requestType:RequestType;program:string;category:string;priority:string;status:Status;reporter:string;office:string;email:string;phone:string;description:string;assignee:string;createdAt:number;updatedAt:number;events:{text:string;at:number;author:string}[];attachments:{key:string;name:string;size:number}[];creatorId:string};
-export type User = {id:string;name:string;email:string;role?:'admin'|'agent'|'contact';cooperativeIds?:string[]};
+export type User = {authMethod?:'chatgpt'|'email'|'password';id:string;name:string;email:string;role?:'admin'|'agent'|'contact';cooperativeIds?:string[]};
 export type Prefs = {reporter:string;office:string;email:string};
 export const statuses:Record<Status,string>={new:'รอรับเรื่อง',progress:'กำลังดำเนินการ',waiting:'รอข้อมูลเพิ่มเติม',resolved:'แก้ไขแล้ว'};
 export const categoryColors=['#527b4e','#98b586','#c8d6b9','#e7ecde'];

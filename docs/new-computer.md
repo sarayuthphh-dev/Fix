@@ -16,7 +16,7 @@ npm run build
 
 `Copy-Item` ใช้เมื่อยังไม่มี `.dev.vars` เท่านั้น หากมีไฟล์แล้วให้เก็บค่าปัจจุบันไว้ ตัวอย่างตั้งผู้ดูแลจำลอง `seedy@sites.test` สำหรับพัฒนาบน localhost โดยไม่ใช้รหัสลับจริง
 
-สร้างฐานข้อมูลท้องถิ่นที่ว่างใหม่ด้วย migration ทั้งหกตามลำดับ **ทำเฉพาะครั้งแรกบนฐานข้อมูลใหม่** ไม่ใช้คำสั่งนี้ซ้ำกับฐานข้อมูลที่เคยใช้ migration แล้ว:
+สร้างฐานข้อมูลท้องถิ่นที่ว่างใหม่ด้วย migration ทั้งเจ็ดตามลำดับ **ทำเฉพาะครั้งแรกบนฐานข้อมูลใหม่** ไม่ใช้คำสั่งนี้ซ้ำกับฐานข้อมูลที่เคยใช้ migration แล้ว:
 
 ```powershell
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_unique_ink.sql
@@ -25,6 +25,7 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0003_cultured_patriot.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0004_milky_speed.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0005_vengeful_ulik.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0006_nice_ultron.sql
 npm run dev
 ```
 
