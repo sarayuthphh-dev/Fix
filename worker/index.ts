@@ -24,7 +24,17 @@ const worker = {
         },
       };
     }
-    return runWithBackgroundTasks(ctx, () => runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx)));
+    return runWithBackgroundTasks(ctx, () => runWithConnectorBinding(binding, async () => {
+      const response = await handler.fetch(request, env, ctx);
+      const path = new URL(request.url).pathname;
+      if (path === '/' || path === '/login') {
+        const next = new Response(response.body, response);
+        next.headers.set('Cache-Control', 'private, no-store');
+        next.headers.set('Referrer-Policy', 'no-referrer');
+        return next;
+      }
+      return response;
+    }));
   },
 };
 

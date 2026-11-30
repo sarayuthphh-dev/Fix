@@ -5,6 +5,7 @@ import {api,programs,categories,requestTypes,TicketData,User,date} from './types
 import {Modal} from './components';
 import TicketTable from './ticket-table';
 import EmailLogin from './email-login';
+import {authFragmentTarget} from '../lib/auth-return';
 import {TicketDetail} from './ticket-dialogs';
 type PublicCoop={id:string;code:string;name:string;province:string};
 type Session={user:(User&{role:string;cooperativeIds:string[];authMethod?:string})|null;cooperatives:PublicCoop[];emailLoginReady:boolean};
@@ -13,7 +14,7 @@ export default function Portal(){
  const notify=(s:string)=>setToast(s);const staff=session.user?.role==='admin'||session.user?.role==='agent';
  async function loadSession(){try{const s=await api<Session>('/api/session');setSession(s);if(s.cooperatives.length){setCoops(s.cooperatives);setCooperativeId(s.cooperatives[0].id);}}catch{setError('เชื่อมต่อระบบไม่ได้ กรุณาโหลดหน้าใหม่');}finally{setReady(true);}}
  async function loadTickets(){try{const d=await api<{tickets:TicketData[]}>('/api/tickets');setRows(d.tickets);}catch(e){setError((e as Error).message);}}
- useEffect(()=>{loadSession();const url=new URL(window.location.href);if(url.searchParams.get('view')==='tickets')setTab('tickets');if(url.searchParams.get('register')==='1')setRegister(true);if(url.searchParams.get('auth_error')){setError('ลิงก์เข้าสู่ระบบหมดอายุหรือยังไม่ได้รับอนุมัติ กรุณาขอลิงก์ใหม่');window.history.replaceState({},'/',url.pathname);}const code=url.searchParams.get('coop');if(code)api<{cooperatives:PublicCoop[]}>('/api/public/cooperatives?code='+encodeURIComponent(code)).then(d=>{if(d.cooperatives[0]){setCoops(d.cooperatives);setCooperativeId(d.cooperatives[0].id);setQuery(d.cooperatives[0].name);}}).catch(()=>{});},[]);
+ useEffect(()=>{const target=authFragmentTarget();if(target){window.location.replace(target);return;}loadSession();const url=new URL(window.location.href);if(url.searchParams.get('view')==='tickets')setTab('tickets');if(url.searchParams.get('register')==='1')setRegister(true);if(url.searchParams.get('auth_error')){setError('ลิงก์เข้าสู่ระบบหมดอายุหรือยังไม่ได้รับอนุมัติ กรุณาขอลิงก์ใหม่');window.history.replaceState({},'/',url.pathname);}const code=url.searchParams.get('coop');if(code)api<{cooperatives:PublicCoop[]}>('/api/public/cooperatives?code='+encodeURIComponent(code)).then(d=>{if(d.cooperatives[0]){setCoops(d.cooperatives);setCooperativeId(d.cooperatives[0].id);setQuery(d.cooperatives[0].name);}}).catch(()=>{});},[]);
  useEffect(()=>{if(session.user&&!staff){setCoops(session.cooperatives);return;}const timer=setTimeout(()=>{api<{cooperatives:PublicCoop[]}>('/api/public/cooperatives?q='+encodeURIComponent(query)).then(d=>setCoops(old=>{const current=old.find(c=>c.id===cooperativeId);return current&&!d.cooperatives.some(c=>c.id===current.id)?[current,...d.cooperatives]:d.cooperatives;})).catch(()=>{});},250);return()=>clearTimeout(timer);},[query,session.user?.id]);
  useEffect(()=>{if(tab==='tickets'&&session.user)loadTickets();setError('');},[tab,session.user?.id]);
  useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(''),4500);return()=>clearTimeout(t);},[toast]);
