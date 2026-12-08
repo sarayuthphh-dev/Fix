@@ -7,8 +7,9 @@ import {json,readJson,failure,HttpError} from '../../../lib/http';
 import {staffPassword,hashStaffPassword} from '../../../lib/staff-auth';
 import {emailRequestHistory} from '../../../lib/email-requests';
 const email=z.string().trim().email().max(150).transform(s=>s.toLowerCase());
-const coopFields={code:z.string().trim().min(1).max(50),name:z.string().trim().min(2).max(200),province:z.string().trim().max(100).default('')};
-const importRow=z.object({code:coopFields.code,name:coopFields.name});
+const softwareFields={details:z.string().trim().max(2000).optional(),programsUsed:z.string().trim().max(1000).optional(),programVersion:z.string().trim().max(500).optional()};
+const coopFields={...softwareFields,code:z.string().trim().min(1).max(50),name:z.string().trim().min(2).max(200),province:z.string().trim().max(100).default('')};
+const importRow=z.object({code:coopFields.code,name:coopFields.name,...softwareFields});
 const actionSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('cooperative.save'),id:z.string().uuid().optional(),...coopFields,active:z.boolean().default(true)}),
  z.object({action:z.literal('cooperative.status'),id:z.string().uuid(),active:z.boolean()}),
@@ -22,8 +23,8 @@ export async function GET(request:Request){try{const actor=await resolveActor(re
 export async function POST(request:Request){try{
  const actor=await resolveActor(request);if(actor?.role!=='admin')throw new HttpError(actor?403:401,'เฉพาะผู้ดูแลระบบที่จัดการทะเบียนได้');const parsed=actionSchema.safeParse(await readJson(request,1500000));if(!parsed.success)throw new HttpError(400,parsed.error.issues.find(i=>i.path.includes('password'))?.message||'ข้อมูลไม่ครบหรือรูปแบบไม่ถูกต้อง กรุณาตรวจสอบชื่อ รหัส และอีเมล');const d=parsed.data;const db=getDb();const now=Date.now();let target='';let result:unknown;
  if(d.action==='cooperative.save'){
-  if(d.id){const row=await db.update(cooperatives).set({code:d.code,name:d.name,province:d.province,active:d.active?1:0}).where(eq(cooperatives.id,d.id)).returning().get();if(!row)throw new HttpError(404,'ไม่พบสหกรณ์');result=row;target=row.id;}
-  else{const row={id:crypto.randomUUID(),code:d.code,name:d.name,province:d.province,active:d.active?1:0,createdAt:now};await db.insert(cooperatives).values(row).run();result=row;target=row.id;}
+  if(d.id){const row=await db.update(cooperatives).set({details:d.details,programsUsed:d.programsUsed,programVersion:d.programVersion,code:d.code,name:d.name,province:d.province,active:d.active?1:0}).where(eq(cooperatives.id,d.id)).returning().get();if(!row)throw new HttpError(404,'ไม่พบสหกรณ์');result=row;target=row.id;}
+  else{const row={id:crypto.randomUUID(),code:d.code,name:d.name,details:d.details,programsUsed:d.programsUsed,programVersion:d.programVersion,province:d.province,active:d.active?1:0,createdAt:now};await db.insert(cooperatives).values(row).run();result=row;target=row.id;}
  }else if(d.action==='cooperative.status'){
   const row=await db.update(cooperatives).set({active:d.active?1:0}).where(eq(cooperatives.id,d.id)).returning().get();if(!row)throw new HttpError(404,'ไม่พบสหกรณ์');result=row;target=d.id;
  }else if(d.action==='contact.save'){
@@ -42,9 +43,9 @@ export async function POST(request:Request){try{
   const change=db.insert(staffCredentials).values(credential).onConflictDoUpdate({target:staffCredentials.email,set:{passwordHash:credential.passwordHash,version:credential.version,updatedAt:now}});const revoke=db.delete(staffSessions).where(eq(staffSessions.email,d.email));
   if(!existing)await db.batch([db.insert(staffMembers).values({email:actor.email,name:actor.name,role:'admin',active:1}),change,revoke]);else await db.batch([change,revoke]);result={email:d.email,hasPassword:true};target=d.email;
  }else{
-  const byCode=new Map<string,z.infer<typeof importRow>>();for(const row of d.rows){const prior=byCode.get(row.code);if(prior&&prior.name!==row.name)throw new HttpError(400,'รหัสสหกรณ์ซ้ำแต่ชื่อไม่ตรงกัน: '+row.code);byCode.set(row.code,row);}
-  const existing=await db.select().from(cooperatives).where(inArray(cooperatives.code,[...byCode.keys()])).all();const ids=new Map(existing.map(c=>[c.code,c.id]));const values=[...byCode.values()].map(row=>({id:ids.get(row.code)||crypto.randomUUID(),code:row.code,name:row.name,createdAt:now,active:1}));
-  const statements=[];for(let i=0;i<values.length;i+=10)statements.push(db.insert(cooperatives).values(values.slice(i,i+10)).onConflictDoUpdate({target:cooperatives.code,set:{name:sql`excluded.name`}}));
+  const byCode=new Map<string,z.infer<typeof importRow>>();for(const row of d.rows){const prior=byCode.get(row.code);if(prior&&JSON.stringify(prior)!==JSON.stringify(row))throw new HttpError(400,'รหัสสหกรณ์ซ้ำแต่ข้อมูลไม่ตรงกัน: '+row.code);byCode.set(row.code,row);}
+  const existing=await db.select().from(cooperatives).where(inArray(cooperatives.code,[...byCode.keys()])).all();const ids=new Map(existing.map(c=>[c.code,c.id]));const values=[...byCode.values()].map(row=>({id:ids.get(row.code)||crypto.randomUUID(),code:row.code,name:row.name,details:row.details,programsUsed:row.programsUsed,programVersion:row.programVersion,createdAt:now,active:1}));
+  const statements=[];for(let i=0;i<values.length;i+=5){const batch=values.slice(i,i+5);const updateField=(field:'details'|'programsUsed'|'programVersion',column:string)=>{const codes=batch.filter(v=>v[field]!==undefined).map(v=>v.code);return codes.length?sql`CASE WHEN ${cooperatives.code} IN (${sql.join(codes.map(code=>sql`${code}`),sql`,`)}) THEN ${sql.raw('excluded.'+column)} ELSE ${cooperatives[field]} END`:cooperatives[field];};statements.push(db.insert(cooperatives).values(batch).onConflictDoUpdate({target:cooperatives.code,set:{name:sql`excluded.name`,details:updateField('details','details'),programsUsed:updateField('programsUsed','programs_used'),programVersion:updateField('programVersion','program_version')}}));}
   // D1 batch applies the validated import atomically. Existing approvals are preserved.
   await db.batch(statements as [typeof statements[number],...typeof statements]);target='import:'+values.length;result={cooperatives:values.length,contacts:0};
  }

@@ -1,6 +1,7 @@
 import { sqliteTable, text, integer, uniqueIndex, index } from "drizzle-orm/sqlite-core";
 export const cooperatives = sqliteTable('cooperatives', {
   id: text('id').primaryKey(), code: text('code').notNull().unique(), name: text('name').notNull(),
+  details:text('details').notNull().default(''),programsUsed:text('programs_used').notNull().default(''),programVersion:text('program_version').notNull().default(''),
   province: text('province').notNull().default(''), active: integer('active').notNull().default(1), createdAt: integer('created_at').notNull()
 });
 export const contacts = sqliteTable('contacts', {
